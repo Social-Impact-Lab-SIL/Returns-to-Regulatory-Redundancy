@@ -6,6 +6,185 @@ set scheme s2color
 graph set window fontface "Times New Roman"
 graph set eps fontface Timestwoway 
 
+*** FDA inspection analysis ***
+forvalues x=1/1 {
+*** import ***
+import delimited "./Working Files/inspections.csv", encoding(UTF-8) 
+	
+*** clean variables ***
+gen date=date(decisiondate,"MDY")
+format date %td
+gen yq=yq(year(date),quarter(date))
+format yq %tq
+
+*** generate dummy for inspection ***
+gen inspection=1
+
+*** generate dummy for violation ***
+gen violation=0
+replace violation=1 if outcome!="No Violations Observed"
+
+gen violation_tobacco=0
+replace violation_tobacco=1 if violation==1 & inlist(producttype,"Cigar(s)","Cigarette Tobacco","Cigarette tobacco","Cigarettes in a package","Hookah tobacco","Smokeless tobacco","Single cigarette")==1
+
+gen violation_other=0
+replace violation_other=1 if violation==1 & violation_tobacco==0
+
+*** merge fips codes ***
+statastates,a(state)
+keep if _merge==3
+
+*** collapse to state-year-quarter ***
+collapse (sum) inspection violation violation_tobacco violation_other,by(state_fips yq)
+rename state_fips fips
+
+*** merge population ***
+gen year=year(dofq(yq))
+merge m:1 fips year using "./Working Files/state_total_pop.dta", keep(1 3) nogen
+
+*** create variables ***
+gen inspection_rate=10000*inspection/pop
+gen violation_rate_tobacco=violation_tobacco/inspection
+gen violation_rate_other=violation_other/inspection
+
+gen state_T21=0
+replace state_T21=1 if fips==36 & yq>=yq(2019,4) // New York
+replace state_T21=1 if fips==34 & yq>=yq(2017,4) // New Jersey
+replace state_T21=1 if fips==39 & yq>=yq(2019,4) // Ohio
+replace state_T21=1 if fips==09 & yq>=yq(2019,4) // Connecticut
+replace state_T21=1 if fips==24 & yq>=yq(2019,4) // Maryland
+replace state_T21=1 if fips==48 & yq>=yq(2019,3) // Texas
+replace state_T21=1 if fips==50 & yq>=yq(2019,3) // Vermont
+replace state_T21=1 if fips==10 & yq>=yq(2019,3) // Delaware
+replace state_T21=1 if fips==17 & yq>=yq(2019,3) // Illinois
+replace state_T21=1 if fips==51 & yq>=yq(2019,3) // Virginia
+replace state_T21=1 if fips==25 & yq>=yq(2018,4) // Massachusetts
+replace state_T21=1 if fips==23 & yq>=yq(2018,3) // Maine
+replace state_T21=1 if fips==41 & yq>=yq(2018,1) // Oregon
+replace state_T21=1 if fips==11 & yq>=yq(2016,4) // District of Columbia
+replace state_T21=1 if fips==06 & yq>=yq(2016,3) // California
+replace state_T21=1 if fips==15 & yq>=yq(2016,1) // Hawaii
+
+replace state_T21=1 if fips==54 & yq>=yq(2024,2) // West Virginia
+replace state_T21=1 if fips==20 & yq>=yq(2023,3) // Kansas
+replace state_T21=1 if fips==26 & yq>=yq(2022,3) // Michigan
+replace state_T21=1 if fips==16 & yq>=yq(2022,3) // Idaho
+replace state_T21=1 if fips==12 & yq>=yq(2021,4) // Florida
+replace state_T21=1 if fips==01 & yq>=yq(2021,3) // Alabama
+replace state_T21=1 if fips==22 & yq>=yq(2021,3) // Louisiana
+replace state_T21=1 if fips==44 & yq>=yq(2021,3) // Rhode Island
+replace state_T21=1 if fips==32 & yq>=yq(2021,2) // Nevada
+replace state_T21=1 if fips==38 & yq>=yq(2021,1) // North Dakota
+replace state_T21=1 if fips==35 & yq>=yq(2021,1) // New Mexico
+replace state_T21=1 if fips==47 & yq>=yq(2021,1) // Tennessee
+replace state_T21=1 if fips==31 & yq>=yq(2020,3) // Nebraska
+replace state_T21=1 if fips==27 & yq>=yq(2020,3) // Minnesota
+replace state_T21=1 if fips==33 & yq>=yq(2020,3) // New Hampshire
+replace state_T21=1 if fips==13 & yq>=yq(2020,3) // Georgia
+replace state_T21=1 if fips==08 & yq>=yq(2020,3) // Colorado
+replace state_T21=1 if fips==28 & yq>=yq(2020,3) // Mississippi
+replace state_T21=1 if fips==18 & yq>=yq(2020,3) // Indiana
+replace state_T21=1 if fips==42 & yq>=yq(2020,3) // Pennsylvania
+replace state_T21=1 if fips==46 & yq>=yq(2020,3) // South Dakota
+replace state_T21=1 if fips==49 & yq>=yq(2020,3) // Utah
+replace state_T21=1 if fips==56 & yq>=yq(2020,3) // Wyoming
+replace state_T21=1 if fips==19 & yq>=yq(2020,2) // Iowa
+replace state_T21=1 if fips==40 & yq>=yq(2020,2) // Oklahoma
+replace state_T21=1 if fips==21 & yq>=yq(2020,1) // Kentucky
+replace state_T21=1 if fips==05 & yq>=yq(2020,1) // Arkansas
+replace state_T21=1 if fips==53 & yq>=yq(2020,1) // Washington
+
+*** merge covariates ***
+gen quarter=quarter(dofq(yq))
+rename fips state
+merge m:1 year state quarter using "./Controls/T21cntyst9024"
+drop if _merge==2
+drop _merge
+rename state fips
+
+*** stacked did ***
+gen T21_date=.
+bysort fips (yq): replace T21_date=yq if state_T21==1 & state_T21[_n-1]==0
+
+gen stack=.
+
+expand 16
+bysort fips yq: replace stack=231 if _n==1
+bysort fips yq: replace stack=234 if _n==2
+bysort fips yq: replace stack=235 if _n==3
+bysort fips yq: replace stack=238 if _n==4
+bysort fips yq: replace stack=239 if _n==5
+bysort fips yq: replace stack=240 if _n==6
+bysort fips yq: replace stack=241 if _n==7
+bysort fips yq: replace stack=243 if _n==8
+bysort fips yq: replace stack=244 if _n==9
+bysort fips yq: replace stack=245 if _n==10
+bysort fips yq: replace stack=246 if _n==11
+bysort fips yq: replace stack=247 if _n==12
+bysort fips yq: replace stack=250 if _n==13
+bysort fips yq: replace stack=251 if _n==14
+bysort fips yq: replace stack=254 if _n==15
+bysort fips yq: replace stack=257 if _n==16
+
+bysort stack: keep if inrange(yq,stack-8,stack+7)
+bysort fips stack: fillmissing T21_date,with(any)
+bysort stack: keep if T21_date==stack | T21_date==.
+
+*** leads and lags ***
+forvalues x=1/8 {
+	gen pre`x'=0
+	replace pre`x'=1 if (yq-stack)==-`x' & T21_date!=.
+}
+
+forvalues x=1/8 {
+	gen post`x'=0
+	replace post`x'=1 if (yq-stack+1)==`x' & T21_date!=.
+}
+
+*** analysis ***
+gen post=0
+replace post=1 if post1==1 | post2==1 | post3==1 | post4==1 | post5==1 | post6==1 | post7==1 | post8==1
+gen post_4=0
+replace post_4=1 if post1==1 | post2==1 | post3==1 | post4==1 
+
+local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
+
+*** inspection rate ***
+reghdfe inspection_rate c.pre8 c.pre7 c.pre6 c.pre5 c.pre4 c.pre3 c.pre2 c.post1 c.post2 c.post3 c.post4 c.post5 c.post6 c.post7 c.post8 c.pre1 `covars2' [aw=pop],a(i.fips#i.stack i.yq#i.stack) vce(cluster fips)
+est store est2
+
+*** figure ***
+coefplot (est2,msymbol(triangle)) ,vert keep(pre4 pre3 pre2 pre1 post1 post2 post3 post4) order(pre4 pre3 pre2 pre1 post1 post2 post3 post4) omitted ytitle("Change in outcome") xtitle("Event time (quarters)") xlabel(1 "-4" 2 "-3" 3 "-2" 4 "-1" 5 "0" 6 "1" 7 "2" 8 "3") graphregion(color(white)) yline(0,lpattern(dash) lcolor(gs2)) ylabel(-1(0.5)1,gmin gmax) mcolor(gs2) lcolor(gs2) ciopts(color(gs2) recast(rcap)) xline(4.5,lpattern(dash) lcolor(gs2))
+graph export "./Figures/inspections.pdf",as(pdf) replace
+
+*** violation rate, tobacco products ***
+reghdfe violation_rate_tobacco c.pre8 c.pre7 c.pre6 c.pre5 c.pre4 c.pre3 c.pre2 c.post1 c.post2 c.post3 c.post4 c.post5 c.post6 c.post7 c.post8 c.pre1 `covars2' [aw=pop],a(i.fips#i.stack i.yq#i.stack) vce(cluster fips)
+est store est2
+
+*** figure ***
+coefplot (est2,msymbol(triangle)) ,vert keep(pre4 pre3 pre2 pre1 post1 post2 post3 post4) order(pre4 pre3 pre2 pre1 post1 post2 post3 post4) omitted ytitle("Change in outcome") xtitle("Event time (quarters)") xlabel(1 "-4" 2 "-3" 3 "-2" 4 "-1" 5 "0" 6 "1" 7 "2" 8 "3") graphregion(color(white)) yline(0,lpattern(dash) lcolor(gs2)) ylabel(-0.5(0.25)0.5,gmin gmax) mcolor(gs2) lcolor(gs2) ciopts(color(gs2) recast(rcap)) xline(4.5,lpattern(dash) lcolor(gs2))
+graph export "./Figures/violation_tob.pdf",as(pdf) replace
+
+*** violation rate, ends ***
+reghdfe violation_rate_other c.pre8 c.pre7 c.pre6 c.pre5 c.pre4 c.pre3 c.pre2 c.post1 c.post2 c.post3 c.post4 c.post5 c.post6 c.post7 c.post8 c.pre1 `covars2' [aw=pop],a(i.fips#i.stack i.yq#i.stack) vce(cluster fips)
+est store est2
+
+*** figure ***
+coefplot (est2,msymbol(triangle)) ,vert keep(pre4 pre3 pre2 pre1 post1 post2 post3 post4) order(pre4 pre3 pre2 pre1 post1 post2 post3 post4) omitted ytitle("Change in outcome") xtitle("Event time (quarters)") xlabel(1 "-4" 2 "-3" 3 "-2" 4 "-1" 5 "0" 6 "1" 7 "2" 8 "3") graphregion(color(white)) yline(0,lpattern(dash) lcolor(gs2)) ylabel(-0.5(0.25)0.5,gmin gmax) mcolor(gs2) lcolor(gs2) ciopts(color(gs2) recast(rcap)) xline(4.5,lpattern(dash) lcolor(gs2))
+graph export "./Figures/violation_other.pdf",as(pdf) replace
+
+*** reduced-form estimates ***
+reghdfe inspection_rate c.post `covars2' [aw=pop],a(i.fips#i.stack i.yq#i.stack) vce(cluster fips)
+
+reghdfe violation_rate_other c.post `covars2' [aw=pop],a(i.fips#i.stack i.yq#i.stack) vce(cluster fips)
+
+reghdfe violation_rate_tobacco c.post `covars2' [aw=pop],a(i.fips#i.stack i.yq#i.stack) vce(cluster fips)
+
+tabstat inspection_rate violation_rate_tobacco violation_rate_other if T21_date!=. & yq<T21_date
+
+clear
+}
+
 *** Compile YRBSS Data ***
 *** Highschool Part 1 ***
 forvalues x=1/1 {
@@ -449,17 +628,36 @@ expand 2
 bysort record: gen stack=2021+_n*2-2
 merge m:1 sitecode year stack using "./Working Files/vaping_analysis",keep(3)
 
+*** generate stacked weights ***
+gen n=_n
+gen one=1
+gen newweight=.
+
+egen N_d=total(one) if year_T21!=.
+fillmissing N_d, with(max)
+egen N_c=total(one) if year_T21==.
+fillmissing N_c, with(max)
+
+egen pop_d=total(weight) if year_T21!=.
+fillmissing pop_d, with(max)
+
+egen pop_c=total(weight) if year_T21==.
+fillmissing pop_c, with(max)
+
+replace newweight=(weight/pop_d)/(1/N_d) if year_T21!=.
+replace newweight=(weight/pop_c)/(1/N_c) if year_T21==.
+
 *** E-cigarette Use Event Study ***
 local covars1 i.age i.race4 i.sex i.grade
 local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
 
-reghdfe ENDS_curr c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe ENDS_curr c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 est store est1
 
-reghdfe ENDS_freq c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe ENDS_freq c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 est store est2
 
-reghdfe ENDS_daily c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe ENDS_daily c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 est store est3
 
 coefplot (est1,msymbol(circle)) (est2,msymbol(triangle)) (est3,msymbol(diamond) msize(small)) ,vert keep(tau_m2 tau_p0) order(tau_m2 "." tau_p0) omitted ytitle("Change in outcome") xtitle("Event time (biennial)") xlabel(1 "-2" 2 "-1" 3 "0") graphregion(color(white)) yline(0,lpattern(dash) lcolor(gs2)) ylabel(-0.15(0.05)0.15,gmin gmax) mcolor(gs2) lcolor(gs2) ciopts(color(gs2) recast(rcap)) xline(2.5,lpattern(dash) lcolor(gs2)) addplot(scatteri 0 2 0 2,mcolor(gs2)) legend(order(2 4 6) label(2 "Current use") label(4 "Frequent use") label(6 "Daily use") pos(11) ring(0) rows(1))
@@ -467,15 +665,15 @@ graph export "./Figures/Fig1.pdf",as(pdf) replace
 
 *** Reduced form ***
 gen post=0
-replace post=1 if year>=year_T21 
+replace post=1 if year>=year_T21 & year_T21!=.
 local covars1 i.age i.race4 i.sex i.grade
 local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
 
-reghdfe ENDS_curr c.post `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe ENDS_curr c.post `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
-reghdfe ENDS_freq c.post `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe ENDS_freq c.post `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
-reghdfe ENDS_daily c.post `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe ENDS_daily c.post `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 tabstat ENDS_curr ENDS_freq ENDS_daily if late==1 & year<year_T21 [aw=weight]
 
@@ -486,7 +684,7 @@ local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_ta
 *** TWFE ***
 gen keep_twfe=0
 replace keep_twfe=1 if (stack==2021 & inrange(year,2017,2021)) | (stack==2023 & year==2023)
-reghdfe ENDS_curr c.post `covars1' `covars2' if keep_twfe==1 [pw=weight],a(i.sitecode_n i.year) vce(cluster sitecode_n#stack)
+reghdfe ENDS_curr c.post `covars1' `covars2' if keep_twfe==1 [pw=newweight],a(i.sitecode_n i.year) vce(cluster sitecode_n)
 
 *** Hansen model ***
 local covars1 i.race4 i.sex i.grade
@@ -500,20 +698,22 @@ local covars1 i.age i.race4 i.sex i.grade
 local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
 gen statestack=real(string(sitecode_n,"%02.0f")+string(stack,"%04.0f"))
 
-reghdfe ENDS_curr c.post `covars1' `covars2' i.year#i.stack [pw=weight],a(i.statestack) vce(cluster statestack)
-boottest post=0, reps(10001) bootcluster(statestack)
+reghdfe ENDS_curr c.post `covars1' `covars2' i.year#i.stack [pw=newweight],a(i.statestack) vce(cluster sitecode_n)
+boottest post=0, reps(10001) bootcluster(sitecode_n)
 
 *** Continuous T21 treatment ***
-reghdfe ENDS_curr c.tob21_cntywt `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+local covars1 i.age i.race4 i.sex i.grade
+local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
+reghdfe ENDS_curr c.tob21_cntywt `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** without survey weights ***
-reghdfe ENDS_curr c.post `covars1' `covars2',a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe ENDS_curr c.post `covars1' `covars2',a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** with age-specific trends ***
-reghdfe ENDS_curr c.post `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack c.year#i.age) vce(cluster sitecode_n#stack)
+reghdfe ENDS_curr c.post `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack c.year#i.age) vce(cluster sitecode_n)
 
 *** with no controls ***
-reghdfe ENDS_curr c.post [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe ENDS_curr c.post [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** add covid death controls ***
 statastates,a(sitecode) nogen
@@ -524,10 +724,12 @@ merge m:1 fips yq using "./Controls/nytcovid.dta",keepusing(COVIDDeathsPerCap ca
 replace COVIDDeathsPerCap=0 if COVIDDeathsPerCap==.
 replace cases_avg_per_100k=0 if cases_avg_per_100k==.
 
-local covars1 i.age i.race4 i.sex i.grade
-local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
+merge m:1 fips yq using "./Controls/covid_policies.dta",keepusing(policy_neb policy_emerg) nogen keep(1 3)
 
-reghdfe ENDS_curr c.post `covars1' `covars2' COVIDDeathsPerCap cases_avg_per_100k [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+local covars1 i.age i.race4 i.sex i.grade
+local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore policy_neb policy_emerg
+
+reghdfe ENDS_curr c.post `covars1' `covars2' COVIDDeathsPerCap cases_avg_per_100k [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** continuous grade treatment ***
 gen post_cont=post
@@ -540,7 +742,7 @@ replace post_cont=post_cont*0.32
 local covars1 i.age i.race4 i.sex i.grade
 local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
 
-reghdfe ENDS_curr c.post_cont `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe ENDS_curr c.post_cont `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** leave one out ***
 local covars1 i.age i.race4 i.sex i.grade
@@ -548,7 +750,7 @@ local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_ta
 
 levelsof sitecode if year_T21!=.,local(states)
 foreach m of local states {
-qui reghdfe ENDS_curr c.post `covars1' `covars2' if sitecode!="`m'" [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+qui reghdfe ENDS_curr c.post `covars1' `covars2' if sitecode!="`m'" [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 di "beta" e(b)[1,1] " SE: (" sqrt(e(V)[1,1]) ") " " `m'"
 }
 
@@ -647,17 +849,36 @@ expand 2
 bysort record: gen stack=2021+_n*2-2
 merge m:1 sitecode year stack using "./Working Files/smoking_analysis",keep(3)
 
+*** generate stacked weights ***
+gen n=_n
+gen one=1
+gen newweight=.
+
+egen N_d=total(one) if year_T21!=.
+fillmissing N_d, with(max)
+egen N_c=total(one) if year_T21==.
+fillmissing N_c, with(max)
+
+egen pop_d=total(weight) if year_T21!=.
+fillmissing pop_d, with(max)
+
+egen pop_c=total(weight) if year_T21==.
+fillmissing pop_c, with(max)
+
+replace newweight=(weight/pop_d)/(1/N_d) if year_T21!=.
+replace newweight=(weight/pop_c)/(1/N_c) if year_T21==.
+
 *** Smoking Event Study ***
 local covars1 i.age i.race4 i.sex i.grade
 local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
 
-reghdfe CIG_curr c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe CIG_curr c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 est store est1
 
-reghdfe CIG_freq c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe CIG_freq c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 est store est2
 
-reghdfe CIG_daily c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe CIG_daily c.tau_m2 c.tau_p0 c.tau_m1 `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 est store est3
 
 coefplot (est1,msymbol(circle)) (est2,msymbol(triangle)) (est3,msymbol(diamond) msize(small)) ,vert keep(tau_m2 tau_p0) order(tau_m2 "." tau_p0) omitted ytitle("Change in outcome") xtitle("Event time (biennial)") xlabel(1 "-2" 2 "-1" 3 "0") graphregion(color(white)) yline(0,lpattern(dash) lcolor(gs2)) ylabel(-0.15(0.05)0.15,gmin gmax) mcolor(gs2) lcolor(gs2) ciopts(color(gs2) recast(rcap)) xline(2.5,lpattern(dash) lcolor(gs2)) addplot(scatteri 0 2 0 2,mcolor(gs2)) legend(order(2 4 6) label(2 "Current use") label(4 "Frequent use") label(6 "Daily use") pos(11) ring(0) rows(1))
@@ -665,15 +886,15 @@ graph export "./Figures/Fig2.pdf",as(pdf) replace
 
 *** Reduced form ***
 gen post=0
-replace post=1 if year>=year_T21
+replace post=1 if year>=year_T21 & year_T21!=.
 local covars1 i.age i.race4 i.sex i.grade
 local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
 
-reghdfe CIG_curr c.post `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe CIG_curr c.post `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
-reghdfe CIG_freq c.post `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe CIG_freq c.post `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
-reghdfe CIG_daily c.post `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe CIG_daily c.post `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 tabstat CIG_curr CIG_freq CIG_daily if late==1 & year<year_T21 [aw=weight]
 
@@ -684,7 +905,7 @@ local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_ta
 *** TWFE ***
 gen keep_twfe=0
 replace keep_twfe=1 if (stack==2021 & inrange(year,2017,2021)) | (stack==2023 & year==2023)
-reghdfe CIG_curr c.post `covars1' `covars2' if keep_twfe==1 [pw=weight],a(i.sitecode_n i.year) vce(cluster sitecode_n#stack)
+reghdfe CIG_curr c.post `covars1' `covars2' if keep_twfe==1 [pw=newweight],a(i.sitecode_n i.year) vce(cluster sitecode_n)
 
 *** Hansen model ***
 local covars1 i.race4 i.sex i.grade
@@ -698,20 +919,22 @@ local covars1 i.age i.race4 i.sex i.grade
 local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
 gen statestack=real(string(sitecode_n,"%02.0f")+string(stack,"%04.0f"))
 
-reghdfe CIG_curr c.post `covars1' `covars2' i.year#i.stack [pw=weight],a(i.statestack) vce(cluster statestack)
-boottest post=0, reps(10001) bootcluster(statestack)
+reghdfe CIG_curr c.post `covars1' `covars2' i.year#i.stack [pw=newweight],a(i.statestack) vce(cluster sitecode_n)
+boottest post=0, reps(10001) bootcluster(sitecode_n)
 
 *** Continuous T21 treatment ***
-reghdfe CIG_curr c.tob21_cntywt `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+local covars1 i.age i.race4 i.sex i.grade
+local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
+reghdfe CIG_curr c.tob21_cntywt `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** without survey weights ***
-reghdfe CIG_curr c.post `covars1' `covars2',a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe CIG_curr c.post `covars1' `covars2',a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** with age-specific trends ***
-reghdfe CIG_curr c.post `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack c.year#i.age) vce(cluster sitecode_n#stack)
+reghdfe CIG_curr c.post `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack c.year#i.age) vce(cluster sitecode_n)
 
 *** with no controls ***
-reghdfe CIG_curr c.post [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe CIG_curr c.post [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** add covid death controls ***
 statastates,a(sitecode) nogen
@@ -722,10 +945,12 @@ merge m:1 fips yq using "./Controls/nytcovid.dta",keepusing(COVIDDeathsPerCap ca
 replace COVIDDeathsPerCap=0 if COVIDDeathsPerCap==.
 replace cases_avg_per_100k=0 if cases_avg_per_100k==.
 
-local covars1 i.age i.race4 i.sex i.grade
-local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
+merge m:1 fips yq using "./Controls/covid_policies.dta",keepusing(policy_neb policy_emerg) nogen keep(1 3)
 
-reghdfe CIG_curr c.post `covars1' `covars2' COVIDDeathsPerCap cases_avg_per_100k [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+local covars1 i.age i.race4 i.sex i.grade
+local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore policy_neb policy_emerg
+
+reghdfe CIG_curr c.post `covars1' `covars2' COVIDDeathsPerCap cases_avg_per_100k [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** continuous grade treatment ***
 gen post_cont=post
@@ -738,7 +963,7 @@ replace post_cont=post_cont*0.32
 local covars1 i.age i.race4 i.sex i.grade
 local covars2 cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
 
-reghdfe CIG_curr c.post_cont `covars1' `covars2' [pw=weight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
+reghdfe CIG_curr c.post_cont `covars1' `covars2' [pw=newweight],a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n)
 
 *** leave one out ***
 local covars1 i.age i.race4 i.sex i.grade
@@ -750,7 +975,6 @@ foreach m of local states {
 qui reghdfe CIG_curr c.post `covars1' `covars2' [pw=weight] if sitecode!="`m'",a(i.sitecode_n#i.stack i.year#i.stack) vce(cluster sitecode_n#stack)
 di "beta" e(b)[1,1] " SE: (" sqrt(e(V)[1,1]) ") " " `m'"
 }
-
 
 
 clear
@@ -1049,28 +1273,19 @@ clear
 }
 
 *** Summary figure ***
-matrix input A = (-0.005 -0.016 -0.005 -0.005 -0.008 0.004 -0.005 -0.005 0.006 -0.000161 \ 0.008 0.008 0.005 0.018 0.007 0.006 0.008 0.006 0.013 0.0061)
-matrix input B = (0.009 0.014 0.014 0.009 0.012 -0.004 0.009 0.014 0.031 -0.00013 \ 0.015 0.019 0.015 0.020 0.013 0.015 0.015 0.014 0.017 0.018)
+matrix input A = (-0.006 -0.017 -0.005 -0.006 -0.009 0.004 -0.006 -0.005 -0.004 0.0009 \ 0.006 0.008 0.005 0.0124 0.006 0.007 0.006 0.006 0.004 0.0112)
+matrix input B = (0.011 0.015 0.014 0.011 0.013 -0.004 0.011 0.015 -0.006 0.032 \ 0.015 0.019 0.015 0.0215 0.014 0.016 0.015 0.018 0.022 0.017)
 
-coefplot (mat(A),label(b1) mlabel("") axis(1) mcolor(gs2)) (mat(B),label(b2) mlabel("") axis(2) mcolor(gs2) msymbol(diamond) msize(small)) ,se(2) xline(0) graphregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white)) plotregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white))  xtitle("",axis(1)) xtitle("Change in outcome",axis(2)) xlabel(-0.1(0.05)0.1,axis(2)) xlabel(-0.1(0.05)0.1,axis(1) labcolor(none) noticks) grid(none) yscale(noline) xscale(noline) ylabel(1 "Preferred specification [1]    " 2 "Two-way fixed effects     " 3 "Hansen et al. (2023) model     " 4 "[1] with alternative SE's     " 5 "[1] with T21 intensity     " 6 "[1] without survey weights" 7 "[1] with age-specific trends" 8 "[1] with no controls" 9 "[1] with continuous treatment" 10 "[1] with COVID controls" ,noticks) legend(order(2 "Current smoking" 4 "Current vaping") position(6) ring(1)) xline(0,axis(2) lcolor(gs2)) ciopts(recast(rcap) color(gs2))
+coefplot (mat(A),label(b1) mlabel("") axis(1) mcolor(gs2)) (mat(B),label(b2) mlabel("") axis(2) mcolor(gs2) msymbol(diamond) msize(small)) ,se(2) xline(0) graphregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white)) plotregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white))  xtitle("",axis(1)) xtitle("Change in outcome",axis(2)) xlabel(-0.1(0.05)0.1,axis(2)) xlabel(-0.1(0.05)0.1,axis(1) labcolor(none) noticks) grid(none) yscale(noline) xscale(noline) ylabel(1 "Preferred specification [1]" 2 "Two-way fixed effects" 3 "Hansen et al. (2023) model" 4 "[1] with alternative SE's" 5 "[1] with local T21 coverage" 6 "[1] without survey weights" 7 "[1] with age-specific trends" 8 "[1] with no controls" 9 "[1] with T21 score card" 10 "[1] with COVID controls" ,noticks) legend(order(2 "Current smoking" 4 "Current vaping") position(6) ring(1)) xline(0,axis(2) lcolor(gs2)) ciopts(recast(rcap) color(gs2))
 graph display, xsize(10) ysize(15) scale(0.85)
 graph export "./Figures/Robust_YRBSS.pdf",as(pdf) replace
 
-*** re-format BRFSS figure ***
-matrix input A = (.0037526 .0036402 .0045365 .0037526 .0029377 -.0045545 .0037942 .008909 .0017112 .002952 \ .0080727 .0065524 .0089 .0080727 .0065519 .0048091 .0080732 .0074244 .0079143 .0080917)
-matrix input B = (.0103374 -.0047899 .003691 .0103374 .0327088 -.0045545 .010299 -.011581 -.0048894 .012058 \ .0181995 .0221811 .0152 .0181995 .0159225 .0048091 .0180459 .0170452 .017548 .0181216)
-
-coefplot (mat(A),label(b1) mlabel("") axis(1) mcolor(gs2)) (mat(B),label(b2) mlabel("") axis(2) mcolor(gs2) msymbol(diamond) msize(small)) ,se(2) xline(0) graphregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white)) plotregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white))  xtitle("",axis(1)) xtitle("Change in outcome",axis(2)) xlabel(-0.1(0.05)0.1,axis(2)) xlabel(-0.1(0.05)0.1,axis(1) labcolor(none) noticks) grid(none) yscale(noline) xscale(noline) ylabel(1 "Preferred specification [1]    " 2 "Two-way fixed effects     " 3 "Hansen et al. (2023) model     " 4 "[1] with alternative SE's     " 5 "[1] with T21 intensity     " 6 "[1] without survey weights" 7 "[1] with age-specific trends" 8 "[1] with no controls" 9 "[1] with continuous treatment" 10 "[1] with COVID controls" ,noticks) legend(order(2 "Current smoking" 4 "Current vaping") position(6) ring(1)) xline(0,axis(2) lcolor(gs2)) ciopts(recast(rcap) color(gs2))
-graph display, xsize(10) ysize(15) scale(0.85)
-graph export "./Figures/Robust_BRFSS_Edited.pdf",as(pdf) replace
-
-
 *** Leave one out figure ***
-matrix input A =  (-0.005 -.00287968 -.00799734 -.00558208 .00244487 -.01477299 -.00488087 -.00487959 . -.00395591 -.00405132 . -.00304681 -.00651987 -.00472398 \ 0.008 .00658245 .0085449 .00865835 .00865877 .00759265 .00797149 .00772615 . .00832046 .00876676 . .00758727 .0085264 .00780462)
+matrix input A =  (-0.006 -.00287968 -.00799734 -.00558208 .00244487 -.01477299 -.00488087 -.00487959 . -.00395591 -.00405132 -.00304681 . -.00651987 -.00472398 \ 0.006 .00658245 .0085449 .00865835 .00865877 .00759265 .00797149 .00772615 . .00832046 .00876676 .00758727 . .0085264 .00780462)
 
-matrix input B = (0.009 .01039278 . .00763577 .0074401 . .01057226 .00881434 .00592137 .00460565 .01477564 .00510774 .00145899 .00051883 .00930563\ 0.015 .01475501 . .01512666 .01524245 . .01841044 .01426191 .01521558 .01473129 .01555567 .01368419 .01651185 .01516407 .0151791)
+matrix input B = (0.011 .0123159 . .00959876 .00962548 .01167467 .00963011 .00643824 .01587052 .00680726 .01732617 .00568654 .00443885 .00265331 .01325625 \ 0.015 .01470484 . .01503907 .01489823 .0186134 .01406994 .0151918 .0144039 .01500997 .0148953 .01357992 .01630174 .01467603 .01466868)
 
-coefplot (mat(A),label(b1) mlabel("") mcolor(gs2)) (mat(B),label(b2) mlabel("") mcolor(gs2) msymbol(diamond) msize(small)) ,se(2) yline(0) graphregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white)) plotregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white)) ytitle("Change in outcome") ylabel(-0.1(0.05)0.1) grid(none) xlabel(1 "Main" 2 "AR" 3 "IA" 4 "KY" 5 "MD" 6 "MI" 7 "ND" 8 "NE" 9 "NH" 10 "NM" 11 "NV" 12 "OK" 13 "PA" 14 "TN" 15 "UT") legend(order(2 "Current smoking" 4 "Current vaping")) yline(0, lcolor(gs2)) ciopts(recast(rcap) color(gs2)) vertical xtitle("Omitted States")
+coefplot (mat(A),label(b1) mlabel("") mcolor(gs2)) (mat(B),label(b2) mlabel("") mcolor(gs2) msymbol(diamond) msize(small)) ,se(2) yline(0) graphregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white)) plotregion(lstyle(none) color(white) fcolor(white) lcolor(white) icolor(white) ifcolor(white) ilcolor(white)) ytitle("Change in outcome") ylabel(-0.1(0.05)0.1) grid(none) xlabel(1 "Main" 2 "AR" 3 "FL" 4 "IA" 5 "KY" 6 "MI" 7 "ND" 8 "NE" 9 "NH" 10 "NM" 11 "NV" 12 "OK" 13 "PA" 14 "TN" 15 "UT") legend(order(2 "Current smoking" 4 "Current vaping")) yline(0, lcolor(gs2)) ciopts(recast(rcap) color(gs2)) vertical xtitle("Omitted States")
 graph display, xsize(30) ysize(10)
 graph export "./Figures/L10_YRBSS.pdf",as(pdf) replace
 
