@@ -1,7 +1,7 @@
 ********************************************************************************
 * 01_brfss_clean.do
 * Flynn, Pesko, and Saenz (2026)
-* "The Returns to Regulatory Redundancy: Evidence from Tobacco 21"
+* "Do State Laws Add Value Under a Federal Floor? Evidence from Tobacco 21"
 *
 * PURPOSE:
 *   Imports and cleans raw BRFSS survey data (2009-2024) for the adult sample
@@ -28,7 +28,7 @@
 *     categories consistently across survey years.
 ********************************************************************************
 
-cd ""
+cd "C:\Users\flynn\Dropbox\Miami University\Research\"
 
 foreach year in 09 10 {
 clear
@@ -58,23 +58,114 @@ keep _state iday imonth iyear age educa income race sex smokday smoke100 _smoker
 destring iday imonth iyear, replace
 keep if age >= 18 & age <= 20
 
-save data\brfss_`year'.dta, replace
+save Tobacco21\data\brfss_`year'.dta, replace
 }
+
 
 
 clear 
 forvalues year = 2009(1)2024{
-append using data\brfss_`year'.dta
+append using Tobacco21\data\brfss_`year'.dta
 }
 
-replace ecignow = ecignow1 if missing(ecignow) & !missing(ecignow1)
-replace ecignow = ecignow2 if missing(ecignow) & !missing(ecignow2)
-replace ecignow = 3 if ecignow == 4
-replace ecignow = . if ecignow == 7 | ecignow == 9
+rename iyear year 
+rename iday day
+rename imonth month
+rename _state state
 
-replace _llcpwt = _finalwt if missing(_llcpwt)
+drop if year == 2025
+keep if age >= 18 & age <= 20
 
-tabstat ecignow, by(iyear)
+destring month year, replace
 
-save data\brfss_t21.dta, replace
+*coordinate variables across years
+gen byte sex_h = sex if inlist(sex, 1, 2)
+replace sex_h = sex1 if missing(sex_h) & inlist(sex1, 1, 2)
+replace sex_h = sexvar if missing(sex_h) & inlist(sexvar, 1, 2)
 
+drop if year == 2025
+drop if state > 57
+
+*drop if missing smoke100 or smokday2
+drop if smoke100 == 7 | smoke100 == 9
+drop if smokday == 7 | smokday == 9
+
+*smoking participation variable
+gen smoker = 0
+replace smoker = 1 if inlist(smokday,1,2) & smoke100 == 1
+tab smoker
+
+*smokes every day
+gen smoke_every_day = 0
+replace smoke_every_day = 1 if smokday == 1
+
+save Tobacco21\data\brfss_t21.dta, replace
+
+
+clear 
+forvalues year = 2016(1)2024{
+append using Tobacco21\data\brfss_`year'.dta
+}
+
+rename iyear year 
+rename iday day
+rename imonth month
+rename _state state
+
+destring month year, replace
+
+*coordinate variables across years
+gen byte sex_h = sex if inlist(sex, 1, 2)
+replace sex_h = sex1 if missing(sex_h) & inlist(sex1, 1, 2)
+replace sex_h = sexvar if missing(sex_h) & inlist(sexvar, 1, 2)
+
+* Harmonize status: 0 = no current use, 1 = some days, 2 = every day.
+tempvar ecig_status
+generate byte `ecig_status' = .
+
+* 2016–2018 and 2020: never-users skip the follow-up question.
+replace `ecig_status' = 0 if inlist(year, 2016, 2017, 2018, 2020) ///
+    & (ecigaret == 2 | (ecigaret == 1 & ecignow == 3))
+replace `ecig_status' = 1 if inlist(year, 2016, 2017, 2018, 2020) ///
+    & ecigaret == 1 & ecignow == 2
+replace `ecig_status' = 2 if inlist(year, 2016, 2017, 2018, 2020) ///
+    & ecigaret == 1 & ecignow == 1
+
+* 2019: leave missing.
+
+* 2021
+replace `ecig_status' = 0 if year == 2021 & inlist(ecignow1, 3, 4)
+replace `ecig_status' = 1 if year == 2021 & ecignow1 == 2
+replace `ecig_status' = 2 if year == 2021 & ecignow1 == 1
+
+* 2022–2023
+replace `ecig_status' = 0 if inlist(year, 2022, 2023) & inlist(ecignow2, 1, 4)
+replace `ecig_status' = 1 if inlist(year, 2022, 2023) & ecignow2 == 3
+replace `ecig_status' = 2 if inlist(year, 2022, 2023) & ecignow2 == 2
+
+* 2024
+replace `ecig_status' = 0 if year == 2024 & inlist(ecignow3, 1, 4)
+replace `ecig_status' = 1 if year == 2024 & ecignow3 == 3
+replace `ecig_status' = 2 if year == 2024 & ecignow3 == 2
+
+generate byte non_user     = (`ecig_status' == 0) if !missing(`ecig_status')
+generate byte daily_user   = (`ecig_status' == 2) if !missing(`ecig_status')
+generate byte current_user = inlist(`ecig_status', 1, 2) if !missing(`ecig_status')
+
+label variable non_user     "No current e-cigarette use (never or former)"
+label variable daily_user   "Uses e-cigarettes every day"
+label variable current_user "Uses e-cigarettes every day or some days"
+
+* Check coverage and consistency.
+tabulate year current_user, missing
+assert non_user + current_user == 1 if !missing(current_user)
+assert daily_user <= current_user if !missing(current_user)
+
+keep if age >= 18 & age <= 20
+tabstat non_user, by(year)
+tabstat current_user, by(year)
+tabstat daily_user, by(year)
+drop if year == 2025
+drop if state > 57
+
+save Tobacco21\data\brfss_t21_ecig.dta, replace

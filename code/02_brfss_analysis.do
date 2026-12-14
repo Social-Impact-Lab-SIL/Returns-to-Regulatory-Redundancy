@@ -1,7 +1,7 @@
 ********************************************************************************
 * 02_brfss_analysis.do
 * Flynn, Pesko, and Saenz (2026)
-* "The Returns to Regulatory Redundancy: Evidence from Tobacco 21"
+* "Do State Laws Add Value Under a Federal Floor? Evidence from Tobacco 21"
 *
 * PURPOSE:
 *   Constructs outcome variables, assigns treatment, merges controls, and runs
@@ -50,57 +50,59 @@ cd ""
 
 global state_con demo_earnings_st econ_unemploy_st
 global tobacco_con cig_tax_total cig_TreatEfW_st cig_TreatEfR_st cig_TreatEfB_st
-global ecig_con ecig_taxstandTC_v2_st 
+global ecig_con ecig_taxstandTC_v2_st
 global alc_marij_con alc_beer_tax_st marij_mml_st marij_receffect_st
 
-global our_controls cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total cigar_tax_little_total ///
- cig_ban_avg ecig_ban_avg cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st  ///
- marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
+global our_controls cig_tax_total ecig_taxstandTC_v2_st ///
+    cigar_tax_large_total cigar_tax_little_total cig_ban_avg ecig_ban_avg ///
+    cig_flavm_st ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st ///
+    marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
 
-use data\brfss_t21.dta, clear
+*****************
+*SMOKING RESULTS*
+*****************
 
-rename iyear year 
-rename iday day
-rename imonth month
-rename _state state
-destring month year, replace
+use "data/brfss_t21.dta", clear
 
-*coordinate variables across years
-replace sex = sexvar if missing(sex)
-replace race = race2 if missing(race)
+gen int time = ym(year, month)
+format time %tm
+gen int time_linear = time - ym(2016, 1)
 
-drop if year == 2025
-drop if state > 57
+* State treatment groups
+gen byte never_treat = inlist(state, 2, 4, 29, 30, 37, 45, 54, 55)
 
-*drop if missing smoke100 or smokday2
-drop if smoke100 == 7 | smoke100 == 9
-drop if smokday == 7 | smokday == 9
-
-*smoking participation variable
-gen smoker = 0
-replace smoker = 1 if inlist(smokday,1,2) & smoke100 == 1
-tab smoker
-
-*daily smoking
-gen smoke_every_day = 0
-replace smoke_every_day = 1 if smokday == 1
+gen byte early_treat = ///
+    inlist(state, 6, 9, 10, 11, 15, 17, 23, 24, 25, 34, 36, 39, 41, 48, 50, 51)
 
 *quit variable
 gen quit = .
 replace quit = 0 if smoke100 == 1 & inlist(smokday,1,2)
-replace quit = 1 if smoke100 == 1 & smokday == 3
+replace quit = 1 if smoke100 == 1 & smokday == 3	
+	
+* First treated calendar month under the existing coding rules.
+* Arkansas (5) and Washington (53) share the January 2020 cohort.
+gen int adoption_month = .
+replace adoption_month = ym(2020,  1) if inlist(state, 5, 53)
+replace adoption_month = ym(2020,  4) if inlist(state, 46, 56)
+replace adoption_month = ym(2020,  5) if state == 21
+replace adoption_month = ym(2020,  7) if inlist(state, 27, 40)
+replace adoption_month = ym(2020,  8) if inlist(state, 8, 18, 19, 28, 42, 49)
+replace adoption_month = ym(2020,  9) if inlist(state, 13, 33)
+replace adoption_month = ym(2020, 10) if inlist(state, 31, 35)
 
-*current vaping
-gen any_user = .
-replace any_user = 0 if ecignow == 3
-replace any_user = 1 if ecignow == 2
-replace any_user = 1 if ecignow == 1
+replace adoption_month = ym(2021,  2) if state == 47
+replace adoption_month = ym(2021,  7) if state == 32
+replace adoption_month = ym(2021,  8) if state == 44
+replace adoption_month = ym(2021,  9) if inlist(state, 1, 22, 38)
+replace adoption_month = ym(2021, 11) if state == 12
 
-*daily vaping
-gen daily_user = .
-replace daily_user = 0 if ecignow == 3
-replace daily_user = 0 if ecignow == 2
-replace daily_user = 1 if ecignow == 1
+replace adoption_month = ym(2022,  8) if state == 16
+replace adoption_month = ym(2022,  9) if state == 26
+
+gen byte post_treat = !missing(adoption_month)
+assert early_treat + post_treat + never_treat <= 1
+
+replace _llcpwt = _finalwt if year < 2011
 
 ***********
 *Figure 1A*
@@ -118,15 +120,8 @@ twoway (line quit year, lcolor(black) lpattern(solid)) (line smoker year, lcolor
 		plotregion(lcolor(none))
 restore
 
-*TREATMENT ASSIGNMENT
-*no state laws through 2023
-*MT, AZ, WI, NC, SC, AK, MO, WV
-gen never_treat = inlist(state, 2, 4, 29, 30, 37, 45, 55, 54)
+keep if year >= 2016 & !missing(year)
 
-*state-law following national laws
-*AL, CO, FL, GA, ID, IN, IA, KY, LA, MI, MN, MS, NE, NV, NH, NM, ND, OK, PA, RI, SD, TN, UT, WY
-gen post_treat = inlist(state, 1, 8, 12, 13, 16, 18, 19, 21, 22, 26, 27, 28, 31, 32, 33, 35, 38, 40, 42, 44, 46, 47, 49, 56)
-gen early_treat = inlist(state, 5, 6, 9, 10, 15, 17, 19, 23, 24, 25, 34, 36, 39, 41, 48, 50, 51, 53, 11)
 
 ***********
 *Figure 2A*
@@ -150,237 +145,149 @@ twoway (line smoker year if treat_time == 3, lcolor(black) lpattern(dot)) ///
 		plotregion(lcolor(none))
 restore
 
-drop if year > 2023 | year < 2016
 
-*drop Kansas because they passed a law in 2023
+* Save state classifications. Kansas is classified here and excluded below.
+preserve
+collapse (max) never_treat early_treat post_treat, by(state)
+gen str20 group = ""
+replace group = "Never Treated" if never_treat
+replace group = "Pre-2020 Law" if early_treat
+replace group = "Treated Post 2020" if post_treat | state == 20
+keep state group
+rename state fips
+save "data/state_treat.dta", replace
+restore
+
 drop if state == 20
 
-gen treat_period = .
-replace treat_period = 1 if early_treat == 1
-replace treat_period = 2 if post_treat == 1 
-replace treat_period = 3 if never_treat == 1
+gen byte treat_period = .
+replace treat_period = 1 if early_treat
+replace treat_period = 2 if post_treat
+replace treat_period = 3 if never_treat
 
-*Assign treatment using tobacco21.org
-gen t21 = 0
-*AL
-replace t21 = 1 if state == 1 & year > 2021
-replace t21 = 1 if state == 1 & year == 2021 & month > 8
-*CO
-replace t21 = 1 if state == 8 & year > 2020
-replace t21 = 1 if state == 8 & year == 2020 & month > 7
-*FL
-replace t21 = 1 if state == 12 & year > 2021
-replace t21 = 1 if state == 12 & year == 2021 & month > 10
-*GA
-replace t21 = 1 if state == 13 & year > 2020
-replace t21 = 1 if state == 13 & year == 2020 & month > 8
-*ID
-replace t21 = 1 if state == 16 & year > 2022
-replace t21 = 1 if state == 16 & year == 2022 & month > 7
-*IN
-replace t21 = 1 if state == 18 & year > 2020
-replace t21 = 1 if state == 18 & year == 2020 & month > 7
-*IA
-replace t21 = 1 if state == 19 & year > 2020
-replace t21 = 1 if state == 19 & year == 2020 & month > 7
-*KY
-replace t21 = 1 if state == 21 & year > 2020
-replace t21 = 1 if state == 21 & year == 2020 & month > 4
-*LA
-replace t21 = 1 if state == 22 & year > 2021
-replace t21 = 1 if state == 22 & year == 2021 & month > 8
-*MI
-replace t21 = 1 if state == 26 & year > 2022
-replace t21 = 1 if state == 26 & year == 2022 & month > 8
-*MN
-replace t21 = 1 if state == 27 & year > 2020
-replace t21 = 1 if state == 27 & year == 2020 & month > 6
-*MS
-replace t21 = 1 if state == 28 & year > 2020
-replace t21 = 1 if state == 28 & year == 2020 & month > 7
-*NE
-replace t21 = 1 if state == 31 & year > 2020
-replace t21 = 1 if state == 31 & year == 2020 & month > 9
-*NV
-replace t21 = 1 if state == 32 & year > 2021
-replace t21 = 1 if state == 32 & year == 2021 & month > 6
-*NH
-replace t21 = 1 if state == 33 & year > 2020
-replace t21 = 1 if state == 33 & year == 2020 & month > 8
-*NM
-replace t21 = 1 if state == 35 & year > 2020
-replace t21 = 1 if state == 35 & year == 2020 & month > 9
-*ND
-replace t21 = 1 if state == 38 & year > 2021
-replace t21 = 1 if state == 38 & year == 2021 & month > 8
-*OK
-replace t21 = 1 if state == 40 & year > 2020
-replace t21 = 1 if state == 40 & year == 2020 & month > 6
-*PA
-replace t21 = 1 if state == 42 & year > 2020
-replace t21 = 1 if state == 42 & year == 2020 & month > 7
-*RI
-replace t21 = 1 if state == 44 & year > 2021
-replace t21 = 1 if state == 44 & year == 2021 & month > 7
-*SD
-replace t21 = 1 if state == 46 & year > 2020
-replace t21 = 1 if state == 46 & year == 2020 & month > 3
-*TN
-replace t21 = 1 if state == 47 & year > 2021
-replace t21 = 1 if state == 47 & year == 2021 & month > 1
-*UT
-replace t21 = 1 if state == 49 & year > 2020
-replace t21 = 1 if state == 49 & year == 2020 & month > 7
-*WY
-replace t21 = 1 if state == 56 & year > 2020
-replace t21 = 1 if state == 56 & year == 2020 & month > 3
+gen byte t21 = !missing(adoption_month, time) & time >= adoption_month
 
-*ADD OUR CONTROLS HERE
-*merge m:1 state year using data\controls\hansen_extend_controls.dta
-merge m:1 state year using data\hansen_extend_controls.dta
-drop _merge
-
-*merge m:1 state year using data\controls\our_controls.dta
-merge m:1 state year using data\our_controls.dta
-drop _merge
+* Retain BRFSS interview rows in each merge.
+merge m:1 state year using "data/controls/hansen_extend_controls.dta", ///
+    keep(master match) nogen
+merge m:1 state year using "data/controls/our_controls.dta", ///
+    keep(master match) nogen
 
 drop if treat_period == 1
 
-*TWFE specification for robustness figure (Figure 4A)
-reg smoker t21 $our_controls ///
-    i.age i.state i.month i.year i.sex i.race ///
-    [pweight=_llcpwt], cluster(state)
-regsave using regressions\smoker_twfe, ci replace
+* Unstacked TWFE
+reghdfe smoker t21 $our_controls [pweight=_llcpwt], ///
+    absorb(age state month year sex_h race) vce(cluster state)
+regsave using smoker_twfe, ci replace
 
-*E-cig TWFE specification for robustness figure (Figure 4A)
-reg any_user t21 $our_controls ///
-    i.age i.month i.sex i.race i.year i.state ///
-	[pweight=_llcpwt], cluster(state)
-	regsave using regressions\ecig_twfe, ci replace
-	
-*age-specific linear time-trends for robustness figure
-gen time = ym(year, month)
-format time %tm
-gen time_linear = time - ym(2016,1)  // makes 0 = Jan 2009
+reghdfe smoke_every t21 $our_controls [pweight=_llcpwt], ///
+    absorb(age state month year sex_h race) vce(cluster state)
+regsave using daily_twfe, ci replace
 
-*************************
-*Stacked DID Regressions*
-*************************
+save "data/regression_data.dta", replace
 
-*first, get earliest year-month each state was treated
-sort year month
-egen year_month = group(year month)
-tabstat year_month, by(year)
-gen treat_year = .
-replace treat_year = year if t21 == 1
-gen treat_year_month = .
-replace treat_year_month = year_month if t21 == 1
-bysort state: egen first_year_month = min(treat_year_month)
-bysort state: egen first_year = min(treat_year)
-bysort state: egen ever_treat = max(t21)
-
-*get list of months where stacks begin
-tab first_year_month
-
-foreach stack in 52 53 55 56 57 58 62 67 68 69 73 80 81{
-*create stacks based on treatment months
-preserve
-drop if ever_treat == 1 & first_year_month != `stack'
-tab state if ever_treat == 1
-gen stack = `stack'
-sum treat_year if ever_treat == 1
-local year = r(min)
-display `year'
-keep if year >= `year' - 4 & year <= `year' + 1
-gen event_year = year - `year'
-forvalues event = 2(1)4{
-gen lead`event' = ever_treat == 1 & event_year == -`event'
-}
-forvalues event = 0(1)1{
-gen lag`event' = ever_treat == 1 & event_year == `event'
-}
-save data\stack_`stack'.dta, replace
-restore
+* Build one stack per policy adoption month.
+levelsof adoption_month if post_treat, local(cohorts)
+local ncohorts : word count `cohorts'
+if `ncohorts' != 14 {
+    display as error "Expected 14 adoption-month cohorts; found `ncohorts'."
+    exit 459
 }
 
-clear
-foreach stack in 52 53 55 56 57 58 62 67 68 69 73 80 81{
-append using data\stack_`stack'.dta
+tempfile stacked
+local nstacks = 0
+
+foreach cohort of local cohorts {
+    preserve
+
+    local cohort_year = year(dofm(`cohort'))
+    keep if adoption_month == `cohort' | never_treat
+    keep if inrange(year, `cohort_year' - 4, `cohort_year' + 2)
+
+    gen int stack = `cohort'
+    format stack %tm
+    gen byte treat_group = adoption_month == `cohort'
+    gen int event_year = year - `cohort_year'
+
+    display as text "Treated states in stack " %tm `cohort'
+    tabulate state if treat_group
+
+    * Event year -1 is the omitted reference period.
+    forvalues event = 2/4 {
+        gen byte lead`event' = treat_group & event_year == -`event'
+    }
+    forvalues event = 0/2 {
+        gen byte lag`event' = treat_group & event_year == `event'
+    }
+
+    if `nstacks' > 0 {
+        append using "`stacked'"
+    }
+    quietly save "`stacked'", replace
+    local ++nstacks
+
+    restore
 }
 
-gen stack_year_fe = stack*100 + (year-2000)
-gen stack_state_fe = stack*100 + state
+use "`stacked'", clear
 
-set matsize 800
+egen long stack_year_fe  = group(stack year)
+egen long stack_state_fe = group(stack state)
 
-********************************************
-*MAIN SPECIFICATIONS FOR PANEL A OF TABLE 1*
-********************************************
+* Wing et al. stack-weight correction using the BRFSS survey weights.
+rename _llcpwt weight
 
-*our model - current smoking
-reg smoker t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\smoker_preferred, ci replace
+bysort stack: egen double popD_a = total(weight * (treat_group == 1))
+bysort stack: egen double popC_a = total(weight * (treat_group == 0))
+egen double popD = total(weight * (treat_group == 1))
+egen double popC = total(weight * (treat_group == 0))
 
-*our model - daily use
-reg smoke_every t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\daily_preferred, ci replace
+assert popD_a > 0 & popC_a > 0
+gen double Q = 1
+replace Q = (popD_a / popD) / (popC_a / popC) if treat_group == 0
+gen double stack_weight = weight * Q
 
-*e-cig user
-reg any_user t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\ecig_preferred, ci replace
+bysort stack: egen double chkD = total(stack_weight * (treat_group == 1))
+bysort stack: egen double chkC = total(stack_weight * (treat_group == 0))
+egen double chkD_all = total(stack_weight * (treat_group == 1))
+egen double chkC_all = total(stack_weight * (treat_group == 0))
+gen double share_diff = chkD / chkD_all - chkC / chkC_all
+assert abs(share_diff) < 1e-8
 
-*daily user
-reg daily_user t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\ecig_daily, ci replace
+save "data/stack_regression_data.dta", replace
 
-****************************
-*EVENT-STUDY SPECIFICATIONS*
-****************************
-	
-*Event-study - current smoking
-reg smoker lead* lag* $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-regsave using regressions\smoker_event_stack_ols, ci replace
+* Stacked DiD
+local stack_fe age month sex_h race stack_year_fe stack_state_fe
 
-*Event-study - current vaping
-reg any_user lead* lag* $our_controls i.age ///
-    i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-regsave using regressions\ecig_event_stack_ols, ci replace
+reghdfe smoker t21 $our_controls [pweight=stack_weight], ///
+    absorb(`stack_fe') vce(cluster state)
+regsave using smoker_trimmed, ci replace
 
-*Event-study - daily smoker
-reg smoke_every lead* lag* $our_controls i.age ///
-    i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-regsave using regressions\smoke_every_event_stack_ols, ci replace
+reghdfe smoke_every t21 $our_controls [pweight=stack_weight], ///
+    absorb(`stack_fe') vce(cluster state)
+regsave using daily_trimmed, ci replace
 
-*Event-study - current vaping
-reg daily_user lead* lag* $our_controls i.age ///
-    i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-regsave using regressions\daily_ecig_event_stack_ols, ci replace
+* Stacked event studies
+reghdfe smoker lead4 lead3 lead2 lag0 lag1 lag2 $our_controls ///
+    [pweight=stack_weight], absorb(`stack_fe') vce(cluster state)
+regsave using smoker_trimmed_event, ci replace
+
+reghdfe smoke_every lead4 lead3 lead2 lag0 lag1 lag2 $our_controls ///
+    [pweight=stack_weight], absorb(`stack_fe') vce(cluster state)
+regsave using smoke_every_trimmed_event, ci replace
 
 ****************************************
 *FIGURE 3A - COMBINED EVENT-STUDY GRAPH*
 ****************************************
 preserve
 clear
-use regressions\smoker_event_stack_ols.dta
+use smoker_trimmed_event.dta
 gen spec = 1 
-append using regressions\smoke_every_event_stack_ols.dta
+append using smoke_every_trimmed_event.dta
 replace spec = 2 if missing(spec)
 keep if strpos(var, "lead") | strpos(var, "lag")
 
-set obs 12
+set obs 14
 replace coef = 0 if missing(coef)
 replace var = "-1" if missing(var)
 bysort spec: gen count = _n
@@ -414,226 +321,741 @@ twoway (scatter coef var if spec == 1,ms(circle)mc(black)) ///
 	   yscale(lcolor(black) lwidth(medthick))
 restore
 
-****************************************
-*FIGURE 3B - COMBINED EVENT-STUDY GRAPH*
-****************************************
+*LEAVE-ONE-OUT ANALSYS
+set matsize 800
+foreach st in 0 1 5 8 12 13 16 18 19 21 22 26 27 28 31 32 33 35 38 40 42 44 46 47 49 53 56{
 preserve
-clear
-use regressions\ecig_event_stack_ols.dta
-gen spec = 1 
-append using regressions\daily_ecig_event_stack_ols.dta
-replace spec = 2 if missing(spec)
-keep if strpos(var, "lead") | strpos(var, "lag")
 
-set obs 12
-replace coef = 0 if missing(coef)
-replace var = "-1" if missing(var)
-bysort spec: gen count = _n
-replace spec = count if missing(spec)
-drop count
-replace var = subinstr(var,"lead","-",.)
-replace var = subinstr(var,"lag","",.)
+drop if state == `st'
 
-destring var, replace
-sort spec var
+local output regressions
+local fixed_effects age month sex_h race stack_year_fe stack_state_fe
+foreach outcome in smoker {
+    reghdfe `outcome' t21 $our_controls [pweight=stack_weight], ///
+        absorb(`fixed_effects') vce(cluster state)
+    if e(N) < _N {
+        display as text "DiD used " e(N) " of " _N " stacked observations."
+    }
+    regsave using "`output'/`outcome'_loo_`st'.dta", ci replace
+}
+restore
+}
 
-replace var = var -.1 if spec == 1
-replace var = var +.1 if spec == 2
 
-graph set window fontface "Times New Roman"
+*********************
+*E-CIGARETTE RESULTS*
+*********************
 
-twoway (scatter coef var if spec == 1,ms(circle)mc(black)) ///
-	   (rcap ci_lower ci_upper var if spec == 1,lc(black)) ///
-	   (scatter coef var if spec == 2,ms(triangle)mc(black)) ///
-	   (rcap ci_lower ci_upper var if spec == 2,lc(black)), ///
-	   xline(-.5,lp(dash)) ///
-	   ylabel(-.3 -.2 -.1 0 .1 .2 .3) ///
-       yline(-.3 -.2 -.1 0 .1 .2 .3, lcolor(gs14)) ///
-       yline(0, lp(dash) lc(black)) ///
-       ytitle("Change in outcome") ///
-       xtitle("Event time (annual)") ///
-       legend(order(1 "Current use" 3 "Daily use") ///
-       rows(1) position(11) ring(0) colgap(2) ///
-	   region(lcolor(black) lwidth(medthick))) ///
-	   plotregion(lcolor(none)) ///
-	   graphregion(color(white)) ///
-	   xscale(lcolor(black) lwidth(medthick)) ///
-	   yscale(lcolor(black) lwidth(medthick))
+clear all
+set more off
+cd ""
+
+local brfss "data/brfss_t21_ecig.dta"
+local hansen "data/controls/hansen_extend_controls.dta"
+local policies "data/controls/our_controls.dta"
+local output "results_ecig"
+
+local controls cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total ///
+    cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ///
+    ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st ///
+    marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
+
+foreach command in reghdfe regsave {
+    capture which `command'
+    if _rc {
+        display as error "Install `command' and its dependencies before running this do-file."
+        exit 199
+    }
+}
+capture mkdir "`output'"
+
+* State policy months. Arkansas (5) and Washington (53) share January 2020.
+* Florida retains its October 2021 cohort and November 2021 exposure cutoff.
+tempfile adoption stacked
+input byte state int start_year byte start_month
+ 1 2021  9
+ 5 2020  1
+ 8 2020  8
+12 2021 11
+13 2020  9
+16 2022  8
+18 2020  8
+19 2020  8
+21 2020  5
+22 2021  9
+26 2022  9
+27 2020  7
+28 2020  8
+31 2020 10
+32 2021  7
+33 2020  9
+35 2020 10
+38 2021  9
+40 2020  7
+42 2020  8
+44 2021  8
+46 2020  4
+47 2021  2
+49 2020  8
+53 2020  1
+56 2020  4
+end
+
+isid state
+gen int exposure_month = ym(start_year, start_month)
+gen int cohort_month = exposure_month
+replace cohort_month = ym(2021, 10) if state == 12
+
+* Read numeric cohort IDs from the policy table before sample restrictions.
+levelsof cohort_month, local(cohorts)
+local ncohorts : word count `cohorts'
+assert `ncohorts' == 14
+
+format exposure_month cohort_month %tm
+keep state exposure_month cohort_month
+save "`adoption'"
+
+use "`brfss'", clear
+keep if inrange(year, 2016, 2024) & inrange(state, 1, 56)
+assert inrange(month, 1, 12)
+
+* Remove a leftover temporary variable if present.
+capture drop __000000
+capture drop __00
+
+gen post_treat = inlist(state, 1, 8, 12, 13, 16, 18, 19, 21, 22, 26, 27, 28, 31, 32, 33, 35, 38, 40, 42, 44, 46, 47, 49, 56)
+gen early_treat = inlist(state, 5, 6, 9, 10, 15, 17, 19, 23, 24, 25, 34, 36, 39, 41, 48, 50, 51, 53, 11)
+gen never_treat = post_treat == 0 & early_treat == 0
+
+rename current_user any_user
+
+preserve 
+gen treat_time = 1
+replace treat_time = 2 if post_treat == 1
+replace treat_time = 3 if never_treat == 1
+collapse any_user [pweight=_llcpwt], by(year treat_time)
+label define ttime_l 1 "Early Law" 2 "Post-2020 State Law" 3 "No State Law"
+label values treat_time ttime_l
+twoway (line any_user year if treat_time == 3, lpatter(dot) lcolor(black)) ///
+	   (line any_user year if treat_time == 1, lcolor(black) lpattern(dash)) ///
+	   (line any_user year if treat_time == 2, lcolor(black) lpattern(solid)), ///
+		xline(2019.5) xtitle("") ytitle("Current use") ///
+		yline(.05 .1 .15 .2 .25, lcolor(gs14)) ///
+		yticks(0(.05).25) ylabels(0(.05).25) ///
+		legend(label(1 "Never Treated") label(2 "Early Treated") label(3 "Late Treated") rows(1)) ///
+		graphregion(color(white) lcolor(none)) ///
+		plotregion(lcolor(none))
 restore
 
-**************************************
-*SPECIFICATIONS FOR ROBUSTNESS FIGURE*
-**************************************	
-	
-*Hansen model on post-2020 smoking participation for Figure 4a
-logit smoker t21 $state_con $tobacco_con $ecig_con $alc_marij_con c.time_linear##i.age ///
-    i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-margins, dydx(t21) post
-	regsave using regressions\smoker_hansen, ci replace
-
-*Hansen e-cig model on post-2020 ecig use for Figure 4a
-logit any_user t21 $state_con $tobacco_con $ecig_con $alc_marij_con c.time_linear##i.age ///
-    i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-margins, dydx(t21) post
-	regsave using regressions\ecig_hansen, ci replace
-
-*Wild Cluster Boostrap - current smoker	
-reg smoker t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	boottest t21=0, reps(10001) bootcluster(stack_state_fe)	
-	matrix CI = r(CI)
-	regsave using regressions\smoker_wild_cb, ci replace
-	preserve
-	use regressions\smoker_wild_cb, clear
-	replace ci_lower = CI[1,1] if var == "t21"
-	replace ci_upper = CI[1,2] if var == "t21"
-	save regressions\smoker_wild_cb, replace
-	restore
-	
-*Wild Cluster Boostrap - current ecig	
-reg any_user t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	boottest t21=0, reps(10001) bootcluster(stack_state_fe)
-	matrix CI = r(CI)
-	regsave using regressions\ecig_wild_cb, ci replace
-	preserve
-	use regressions\ecig_wild_cb, clear
-	replace ci_lower = CI[1,1] if var == "t21"
-	replace ci_upper = CI[1,2] if var == "t21"
-	save regressions\ecig_wild_cb, replace
-	restore
-
-*Treatment intensity variable - current smoking Figure 4a
-reg smoker tob21_cntywt $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\smoker_continuous, ci replace
-	
-*Treatment intensity variable - current vaping Figure 4a
-reg any_user tob21_cntywt $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\ecig_continuous, ci replace
-	
-*Unweighted model for robustness Figure 4a
-reg smoker t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	, cluster(stack_state_fe)
-	regsave using regressions\smoker_unweighted, ci replace
-
-*Unweighted e-cig model for robustness Figure 4a
-reg any_user t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	, cluster(stack_state_fe)
-	regsave using regressions\ecig_unweighted, ci replace
-
-*Add age-specific linear time trends for robustness Figure 4a
-reg smoker t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe c.time_linear##i.age ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\smoker_lineartrends, ci replace
-
-*Age-specific linear time trends e-cig model for robustness Figure 4a
-reg any_user t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe c.time_linear##i.age ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\ecig_lineartrends, ci replace
-
-*No controls model for robustness Figure 4a
-reg smoker t21 ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\smoker_nocontrols, ci replace
-
-*No controls e-cig model for robustness Figure 4a
-reg any_user t21 ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\ecig_nocontrols, ci replace
-
-*continuous treatment measure based on grade of state law
-gen t21_cont = t21
-replace t21_cont = 2 if inlist(state,1,13,16,21,32,33,42,47,49,54) & t21 == 1
-replace t21_cont = 3 if inlist(state,18,20,22,44) & t21 == 1
-replace t21_cont = 4 if inlist(state,8,27) & t21 == 1
-
-*scale new treatment variable to have same mean as previous one for interpretation
-sum t21
-scalar t21_mean = r(mean)
-sum t21_cont
-scalar t21_cont_mean = r(mean)
-scalar t21_cont_scalar = t21_mean/t21_cont_mean
-replace t21_cont = t21_cont * t21_cont_scalar
-sum t21_cont
-
-*Continuous treatment specification - smoker Figure 4a
-reg smoker t21_cont $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\smoker_grades, ci replace
-
-*Continuous treatment specification - current vaping Figure 4a
-reg any_user t21_cont $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\ecig_grades, ci replace
-
-*Add COVID Controls
-gen yq = yq(year, quarter(mdy(month, 1, year)))
-format yq %tq
-
-rename state fips
-merge m:1 yq fips using data\nytcovid.dta
-rename fips state
-rename COVIDDeathsPerCap covid_death_rate
-replace covid_death_rate = 0 if missing(covid_death_rate)
-replace cases_avg_per = 0 if missing(cases_avg_per)	
-
-*Add COVID controls - current smoker Figure 4a
-reg smoker t21 $our_controls covid_death_rate cases_avg_per ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\smoker_covid, ci replace
-
-*Add COVID controls - current e-cig Figure 4a
-reg any_user t21 $our_controls covid_death_rate cases_avg_per ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-	regsave using regressions\ecig_covid, ci replace
-
-**********************
-*ROBUSTNESS FIGURE 4A*
-**********************
-preserve
-clear	
-local i = 10
-gen dv = ""
-gen spec = ""
-gen spec_num = .
-foreach spec in preferred twfe hansen wild_cb continuous unweighted lineartrends nocontrols grades covid{
-append using regressions\smoker_`spec'
-replace dv = "Current smoking" if missing(dv)
-append using regressions\ecig_`spec'
-replace dv = "Current vaping" if missing(dv)
-replace spec = "`spec'" if missing(spec)
-replace spec_num = `i' if missing(spec_num)
-local i = `i' - 1
+* Use the harmonized sex variable if it is already in the input.
+capture confirm numeric variable sex_h
+if _rc {
+    gen byte sex_h = sex if inlist(sex, 1, 2)
+    replace sex_h = sex1 if missing(sex_h) & inlist(sex1, 1, 2)
+    replace sex_h = sexvar if missing(sex_h) & inlist(sexvar, 1, 2)
 }
-	
-keep if var == "t21" | var == "tob21_cntywt" | var == "t21_cont"
+
+* Retain the original cigarette-response exclusions and smoking indicator.
+* Resolve the exact smoking-frequency variable name before using it.
+local smoking_day smokday2
+capture confirm numeric variable `smoking_day', exact
+if _rc {
+    local smoking_day smokday
+    confirm numeric variable `smoking_day', exact
+}
+
+drop if inlist(smoke100, 7, 9)
+drop if inlist(`smoking_day', 7, 9)
+
+gen byte smoker = inlist(`smoking_day', 1, 2) & smoke100 == 1
+tabulate smoker
+
+merge m:1 state using "`adoption'", keep(master match) nogen
+
+gen byte control_state = inlist(state, 2, 4, 29, 30, 37, 45, 54, 55)
+keep if control_state | !missing(cohort_month)
+assert missing(cohort_month) == control_state
+
+gen int interview_month = ym(year, month)
+gen byte t21 = !missing(exposure_month) & interview_month >= exposure_month
+
+* Consecutive vaping survey waves, preserving the original calendar year.
+drop if year == 2019
+gen int survey_wave = year - (year >= 2020)
+
+foreach file in "`hansen'" "`policies'" {
+    merge m:1 state year using "`file'", keep(master match)
+    display as text "Coverage of `file' controls"
+    tabulate _merge
+    drop _merge
+}
+
+* Common complete-case sample for current and daily vaping.
+rename any_user current_user
+drop if missing(current_user, daily_user, age, sex_h, race, _llcpwt)
+drop if _llcpwt <= 0
+foreach covariate of local controls {
+    confirm numeric variable `covariate'
+    drop if missing(`covariate')
+}
+assert inlist(current_user, 0, 1) & inlist(daily_user, 0, 1)
+
+* Preserve existing backups on reruns.
+foreach stem in regression_data_ecig stack_regression_data_ecig {
+    capture confirm file "data/smoking_`stem'.dta"
+    if _rc {
+        capture confirm file "data/`stem'.dta"
+        if !_rc {
+            preserve
+            use "data/`stem'.dta", clear
+            capture confirm numeric variable smoker
+            if !_rc {
+                copy "data/`stem'.dta" "data/smoking_`stem'.dta"
+            }
+            restore
+        }
+    }
+}
+
+capture confirm variable time_linear
+if _rc {
+    gen int time_linear = interview_month - ym(2016, 1)
+}
+
+preserve
+* West Virginia is ineligible as a control in 2024.
+drop if state == 54 & year == 2024
+save "data/regression_data_ecig.dta", replace
+restore
+
+* Build one stack per adoption month with usable treated and control data.
+local nstacks = 0
+foreach cohort of local cohorts {
+    preserve
+
+    local adoption_year = year(dofm(`cohort'))
+    local adoption_wave = `adoption_year' - (`adoption_year' >= 2020)
+
+    keep if cohort_month == `cohort' | control_state
+
+    * Exclude West Virginia from stacks whose windows reach 2024.
+    if `adoption_year' + 2 >= 2024 {
+        drop if state == 54
+    }
+
+    gen byte cohort_treated = cohort_month == `cohort'
+    gen int event_wave = survey_wave - `adoption_wave'
+    keep if inrange(event_wave, -3, 2)
+
+    * Require an observed reference wave and at least one full post year.
+    bysort state: egen byte has_base = max(event_wave == -1)
+    bysort state: egen byte has_post = max(inrange(event_wave, 1, 2))
+    keep if has_base & has_post
+    drop has_base has_post
+
+    if `cohort' == ym(2020, 1) {
+        foreach fips in 5 53 {
+            quietly count if state == `fips' & cohort_treated
+            display as text "January 2020 cohort: FIPS `fips' has " ///
+                as result r(N) as text " eligible interviews."
+        }
+    }
+
+    quietly count if cohort_treated
+    local ntreated = r(N)
+    quietly count if !cohort_treated
+    local ncontrols = r(N)
+
+    if `ntreated' > 0 & `ncontrols' > 0 {
+        gen int stack = `cohort'
+        format stack %tm
+
+        gen byte lead3 = cohort_treated & event_wave == -3
+        gen byte lead2 = cohort_treated & event_wave == -2
+        * Wave -1 is the reference. Wave 0 is the adoption year.
+        forvalues k = 0/2 {
+            gen byte lag`k' = cohort_treated & event_wave == `k'
+        }
+
+        if `nstacks' > 0 {
+            append using "`stacked'"
+        }
+        quietly save "`stacked'", replace
+        local ++nstacks
+    }
+    else {
+        display as text "Skipping cohort " %tm `cohort' ///
+            ": no eligible treated or control observations."
+    }
+
+    restore
+}
+
+if `nstacks' == 0 {
+    display as error "No stack has both treated and control observations."
+    exit 2000
+}
+
+display as text "Retained `nstacks' of `ncohorts' candidate stacks."
+
+use "`stacked'", clear
+egen long stack_year_fe = group(stack year)
+egen long stack_state_fe = group(stack state)
+
+* Count distinct states by stack and wave before singleton drops.
+egen byte state_wave_tag = tag(stack cohort_treated event_wave state)
+display as text "Treated states by event wave and stack"
+tabulate event_wave stack if state_wave_tag & cohort_treated
+display as text "Control states by event wave and stack"
+tabulate event_wave stack if state_wave_tag & !cohort_treated
+
+* Survey-weight share correction across the retained stacks.
+bysort stack: egen double popD_a = total(_llcpwt * cohort_treated)
+bysort stack: egen double popC_a = total(_llcpwt * (1 - cohort_treated))
+egen double popD = total(_llcpwt * cohort_treated)
+egen double popC = total(_llcpwt * (1 - cohort_treated))
+
+gen double stack_weight = _llcpwt
+replace stack_weight = _llcpwt * (popD_a / popD) / (popC_a / popC) ///
+    if !cohort_treated
+assert stack_weight > 0 & !missing(stack_weight)
+
+bysort stack: egen double chkD = total(stack_weight * cohort_treated)
+bysort stack: egen double chkC = total(stack_weight * (1 - cohort_treated))
+egen double chkD_all = total(stack_weight * cohort_treated)
+egen double chkC_all = total(stack_weight * (1 - cohort_treated))
+assert abs(chkD / chkD_all - chkC / chkC_all) < 1e-8
+
+save "data/stack_regression_data_ecig.dta", replace
+
+* Stacked DiD and survey-wave event studies.
+local fixed_effects age month sex_h race stack_year_fe stack_state_fe
+foreach outcome in current_user daily_user {
+    reghdfe `outcome' t21 `controls' [pweight=stack_weight], ///
+        absorb(`fixed_effects') vce(cluster state)
+    if e(N) < _N {
+        display as text "DiD used " e(N) " of " _N " stacked observations."
+    }
+    regsave using "`output'/`outcome'_trimmed.dta", ci replace
+
+    reghdfe `outcome' lead3 lead2 lag0 lag1 lag2 `controls' ///
+        [pweight=stack_weight], absorb(`fixed_effects') vce(cluster state)
+    if e(N) < _N {
+        display as text "Event study used " e(N) " of " _N " stacked observations."
+    }
+    regsave using "`output'/`outcome'_event_trimmed.dta", ci replace
+}
+
+* Combined event-study graph using this run's saved estimates.
+preserve
+
+use "`output'/current_user_event_trimmed.dta", clear
+gen byte spec = 1
+append using "`output'/daily_user_event_trimmed.dta"
+replace spec = 2 if missing(spec)
+
+keep if inlist(var, "lead3", "lead2", "lag0", "lag1", "lag2")
+keep if !missing(coef, ci_lower, ci_upper) & ci_lower < ci_upper
+
+gen double plot_wave = .
+replace plot_wave = -real(substr(var, 5, .)) if substr(var, 1, 4) == "lead"
+replace plot_wave =  real(substr(var, 4, .)) if substr(var, 1, 3) == "lag"
+
+* Add the omitted reference point explicitly for each outcome.
+forvalues outcome_spec = 1/2 {
+    local next = _N + 1
+    set obs `next'
+    replace spec = `outcome_spec' in `next'
+    replace plot_wave = -1 in `next'
+    replace coef = 0 in `next'
+}
+
+replace plot_wave = plot_wave - .1 if spec == 1
+replace plot_wave = plot_wave + .1 if spec == 2
+
+twoway ///
+    (scatter coef plot_wave if spec == 1, ms(circle) mc(black)) ///
+    (rcap ci_lower ci_upper plot_wave if spec == 1, lc(black)) ///
+    (scatter coef plot_wave if spec == 2, ms(triangle) mc(black)) ///
+    (rcap ci_lower ci_upper plot_wave if spec == 2, lc(black)), ///
+    xline(-.5, lp(dash)) ///
+    xlabel(-3(1)2) ///
+    ylabel(-.15 -.1 -.05 0 .05 .1 .15) ///
+    yline(-.15 -.1 -.05 0 .05 .1 .15, lcolor(gs14)) ///
+    yline(0, lp(dash) lc(black)) ///
+    ytitle("Change in outcome") ///
+    xtitle("Event time (annual)") ///
+    legend(order(1 "Current use" 3 "Daily use") ///
+        rows(1) position(11) ring(0) colgap(2) ///
+        region(lcolor(black) lwidth(medthick))) ///
+    plotregion(lcolor(none)) graphregion(color(white)) ///
+    xscale(lcolor(black) lwidth(medthick)) ///
+    yscale(lcolor(black) lwidth(medthick))
+
+restore
+
+
+
+set matsize 800
+foreach st in 0 1 5 8 12 13 16 18 19 21 22 26 27 28 31 32 33 35 38 40 42 44 46 47 49 53 56{
+preserve
+
+drop if state == `st'
+
+local output regressions
+local fixed_effects age month sex_h race stack_year_fe stack_state_fe
+foreach outcome in current_user {
+    reghdfe `outcome' t21 `controls' [pweight=stack_weight], ///
+        absorb(`fixed_effects') vce(cluster state)
+    if e(N) < _N {
+        display as text "DiD used " e(N) " of " _N " stacked observations."
+    }
+    regsave using "`output'/`outcome'_loo_`st'.dta", ci replace
+}
+restore
+}
+
+
+local i = 1
+clear
+gen state = .
+gen spec = .
+gen model = .
+
+foreach st in 0 1 5 8 12 13 16 18 19 21 22 26 27 28 31 32 33 35 38 40 42 44 46 47 49 53 56{
+append using regressions\smoker_loo_`st'
+replace model = 1 if missing(model)
+append using regressions\current_user_loo_`st'
+replace model = 2 if missing(model)
+replace state = `st' if missing(state)
+replace spec = `i' if missing(spec)
+local i = `i' + 1
+}
+
+
+keep if var == "t21"
+
+label define state_l 1 "Main" 2 "AL" 3 "AR" 4 "CO" 5 "FL" 6 "GA" 7 "ID" 8 "IN" 9 "IA" 10 "KY" 11 "LA" 12 "MI" ///
+ 13 "MN" 14 "MS" 15 "NE" 16 "NV" 17 "NH" 18 "NM" 19 "ND" 20 "OK" 21 "PA" 22 "RI" 23 "SD" 24 ///
+ "TN" 25 "UT" 26 "WA" 27 "WV"
+label values spec state_l
+
+replace spec = spec - .15 if model == 1
+replace spec = spec + .15 if model == 2
+
+twoway (scatter coef spec if model == 1,msymbol(circle) mcolor(gs2) mlabel("")) ///
+	(rcap ci_lower ci_upper spec if model == 1, lcolor(gs2) lwidth(thin)) ///
+	(scatter coef spec if model == 2,msymbol(diamond) msize(small) mcolor(gs2) mlabel("")) ///
+	(rcap ci_lower ci_upper spec if model == 2, lcolor(gs2) lwidth(thin)), ///
+    ylabel(-.1 -.05 .00 .05 .1) ///
+    yline(-.1 -.05 .00 .05 .1, lcolor(gs14)) ///
+	yticks(-.1(.05).1) ylabels(-.1(.05).1) ///
+	yline(0,lp(dash)) xticks(1(1)27) xlabels(1(1)27) ///
+    xlabel(, valuelabel labsize(small)) ///
+	xtitle("Omitted States") ///
+    legend(order(1 "Current smoking" 3 "Current vaping")) ///
+    graphregion(color(white)) ///
+    plotregion(color(white)) ///
+	xsize(20) ysize(6.67)
+		 
+		   
+**************************
+*ROBUSTNESS CHECKS FIGURE*
+**************************
+
+* Adult BRFSS robustness figure for current smoking and current vaping.
+* Run work_on_revisions_ajhe_ecig.do first, from the project root.
+clear all
+set more off
+
+local output "regressions"
+local smoking_pre "data/smoking_regression_data.dta"
+local smoking_stack "data/smoking_stack_regression_data.dta"
+local vaping_pre "data/regression_data_ecig.dta"
+local vaping_stack "data/stack_regression_data_ecig.dta"
+* Optional variables can come from the existing inputs or from a supplemental
+* state-year-month dataset (unique on state year month). Set its path here.
+* Graded treatment is constructed below using the original state scores.
+local supplemental ""
+local intensity tob21_cntywt
+local grade t21_cont
+local covid_file "data/nytcovid.dta"
+local covid cases_avg_per covid_death_rate
+
+local controls cig_tax_total ecig_taxstandTC_v2_st cigar_tax_large_total ///
+    cigar_tax_little_total cig_ban_avg ecig_ban_avg cig_flavm_st ///
+    ecig_flav_st cigar_flav_st alc_beer_tax_st marij_mml_st ///
+    marij_receffect_st econ_unemploy_st demo_income_st demo_edu_HSorMore
+local hansen demo_earnings_st econ_unemploy_st cig_tax_total ///
+    cig_TreatEfW_st cig_TreatEfR_st cig_TreatEfB_st ecig_taxstandTC_v2_st ///
+    alc_beer_tax_st marij_mml_st marij_receffect_st
+
+foreach cmd in reghdfe boottest {
+    capture which `cmd'
+    if _rc {
+        display as error "Install `cmd' and its dependencies before running this do-file."
+        exit 199
+    }
+}
+foreach path in "`smoking_pre'" "`smoking_stack'" "`vaping_pre'" "`vaping_stack'" {
+    capture confirm file "`path'"
+    if _rc {
+        display as error "Missing `path'. Run the preparation script or set the input paths above."
+        exit 601
+    }
+}
+capture mkdir "`output'"
+
+* Prepare a unique state-quarter lookup from the original NYT data.
+tempfile covid_lookup
+local have_covid_lookup 0
+capture confirm file "`covid_file'"
+if !_rc {
+    use fips yq COVIDDeathsPerCap cases_avg_per using "`covid_file'", clear
+    isid fips yq
+    rename fips state
+    rename COVIDDeathsPerCap covid_death_rate
+    save "`covid_lookup'"
+    local have_covid_lookup 1
+}
+else {
+    display as text "NYT file missing at `covid_file'. Trying rates already in the stacked inputs."
+}
+
+tempname results ci predictions prediction_vce
+tempfile estimates
+postfile `results' str16 spec str16 outcome byte spec_num byte point ///
+    double coef ci_lower ci_upper N using "`estimates'"
+
+foreach series in smoking vaping {
+    local outcome smoker
+    local sex sex
+    if "`series'" == "vaping" {
+        local outcome current_user
+        local sex sex_h
+    }
+    local demo age month `sex' race
+
+    use "``series'_pre'", clear
+    regress `outcome' t21 `controls' i.age i.month i.`sex' i.race ///
+        i.year i.state [pweight=_llcpwt], vce(cluster state)
+    local b = _b[t21]
+    local halfwidth = invttail(e(df_r), .025) * _se[t21]
+    post `results' ("twfe") ("`series'") (9) (1) ///
+        (`b') (`b' - `halfwidth') (`b' + `halfwidth') (e(N))
+
+    use "``series'_stack'", clear
+    if "`supplemental'" != "" {
+        merge m:1 state year month using "`supplemental'", keep(master match)
+        tabulate _merge
+        drop _merge
+    }
+    if `have_covid_lookup' {
+        capture drop yq
+        gen int yq = yq(year, ceil(month / 3))
+        format yq %tq
+        foreach rate of local covid {
+            capture drop `rate'
+        }
+        merge m:1 state yq using "`covid_lookup'", keep(master match) gen(covid_merge)
+        display as text "NYT COVID merge coverage for `series' by interview year"
+        tabulate year covid_merge
+        drop covid_merge
+    }
+    foreach rate of local covid {
+        capture confirm numeric variable `rate'
+        if !_rc {
+            replace `rate' = 0 if missing(`rate')
+        }
+    }
+    * Reproduce the original unweighted mean-ratio normalization on this
+    * outcome's full stacked input, before regression-specific exclusions.
+    * Use the original smoking grade variable if that file already has it.
+    if "`series'" == "vaping" {
+        capture drop `grade'
+    }
+    capture confirm numeric variable `grade'
+    if _rc {
+        gen double `grade' = t21
+        replace `grade' = 2 if inlist(state, 1, 13, 16, 21, 32, 33, 42, 47, 49, 54) & t21 == 1
+        replace `grade' = 3 if inlist(state, 18, 20, 22, 44) & t21 == 1
+        replace `grade' = 4 if inlist(state, 8, 27) & t21 == 1
+        quietly summarize t21, meanonly
+        local binary_mean = r(mean)
+        quietly summarize `grade', meanonly
+        if r(mean) > 0 & !missing(r(mean)) {
+            local grade_scale = `binary_mean' / r(mean)
+            replace `grade' = `grade' * `grade_scale'
+            quietly summarize `grade', meanonly
+            assert abs(r(mean) - `binary_mean') < 1e-10
+        }
+    }
+    local survey_weight _llcpwt
+    if "`series'" == "smoking" {
+        capture confirm numeric variable weight
+        if !_rc {
+            local survey_weight weight
+        }
+    }
+    capture confirm numeric variable time_linear
+    if _rc {
+        gen int time_linear = ym(year, month) - ym(2016, 1)
+    }
+    local stack_fes stack_year_fe stack_state_fe
+    local indicators i.age i.month i.`sex' i.race i.stack_year_fe i.stack_state_fe
+
+    if "`series'" == "vaping" {
+        reghdfe `outcome' t21 `controls' [pweight=stack_weight], ///
+            absorb(`demo' `stack_fes') vce(cluster state)
+    }
+    else {
+        regress `outcome' t21 `controls' `indicators' ///
+            [pweight=stack_weight], vce(cluster state)
+    }
+    gen byte preferred_sample = e(sample)
+    local b = _b[t21]
+    local halfwidth = invttail(e(df_r), .025) * _se[t21]
+    post `results' ("preferred") ("`series'") (10) (1) ///
+        (`b') (`b' - `halfwidth') (`b' + `halfwidth') (e(N))
+
+    * Bootstrap the same preferred sample with explicit fixed effects.
+    regress `outcome' t21 `controls' `indicators' if preferred_sample ///
+        [pweight=stack_weight], vce(cluster state)
+    local b = _b[t21]
+    local n = e(N)
+    boottest t21=0, reps(10001) seed(260411) bootcluster(state) level(95) nograph
+    matrix `ci' = r(CI)
+    * Keep each component of the confidence set, including disconnected sets.
+    local segments = rowsof(`ci')
+    forvalues j = 1/`segments' {
+        post `results' ("wild_cb") ("`series'") (7) (`j' == 1) ///
+            (`b') (`ci'[`j',1]) (`ci'[`j',2]) (`n')
+    }
+
+    * Retain Hansen's stack-state clustering and original survey weights.
+    * Compare average predicted probabilities at t21 = 1 and t21 = 0.
+    local hansen_missing ""
+    foreach x of local hansen {
+        capture confirm numeric variable `x'
+        if _rc {
+            local hansen_missing "`hansen_missing' `x'"
+        }
+    }
+    if "`hansen_missing'" == "" {
+        logit `outcome' ib0.t21 `hansen' c.time_linear##i.age ///
+            i.month i.`sex' i.race i.stack_year_fe i.stack_state_fe ///
+            [pweight=`survey_weight'], vce(cluster stack_state_fe)
+        if e(converged) != 1 | missing(_se[1.t21]) | _se[1.t21] <= 0 {
+            display as error "Skipping `series' Hansen model. Logit did not converge or t21 is not estimable."
+        }
+        else {
+            local n = e(N)
+            margins, at(t21=(0 1)) post
+            matrix `predictions' = e(b)
+            matrix `prediction_vce' = e(V)
+            assert colsof(`predictions') == 2
+            local effect = `predictions'[1,2] - `predictions'[1,1]
+            * Delta-method variance for the difference of the two margins.
+            local variance = `prediction_vce'[2,2] + `prediction_vce'[1,1] ///
+                - 2 * `prediction_vce'[1,2]
+            local se = sqrt(`variance')
+            if missing(`effect', `se') | `se' <= 0 {
+                display as error "Skipping `series' Hansen model. The probability contrast has no usable standard error."
+            }
+            else {
+                local halfwidth = invnormal(.975) * `se'
+                post `results' ("hansen") ("`series'") (8) (1) ///
+                    (`effect') (`effect' - `halfwidth') (`effect' + `halfwidth') (`n')
+            }
+        }
+    }
+    else {
+        display as error "Skipping `series' Hansen model. Missing:`hansen_missing'"
+    }
+
+    foreach spec in continuous unweighted asltrends nocontrols grades covid {
+        local treatment t21
+        local rhs `controls'
+        local weights "[pweight=stack_weight]"
+        local extra ""
+        local row 6
+        if "`spec'" == "continuous" {
+            local treatment `intensity'
+        }
+        if "`spec'" == "unweighted" {
+            local weights ""
+            local row 5
+        }
+        if "`spec'" == "asltrends" {
+            local extra c.time_linear##i.age
+            local row 4
+        }
+        if "`spec'" == "nocontrols" {
+            local rhs ""
+            local row 3
+        }
+        if "`spec'" == "grades" {
+            local treatment `grade'
+            local row 2
+        }
+        if "`spec'" == "covid" {
+            local rhs `controls' `covid'
+            local row 1
+        }
+
+        local available 1
+        foreach x in `treatment' `rhs' {
+            capture confirm numeric variable `x'
+            if _rc {
+                display as error "Skipping `series' `spec'. Missing variable: `x'"
+                local available 0
+            }
+        }
+        if !`available' {
+            continue
+        }
+        quietly summarize `treatment' if !missing(`outcome'), meanonly
+        if r(N) == 0 | r(min) == r(max) {
+            display as error "Skipping `series' `spec'. Treatment has no usable variation."
+            continue
+        }
+
+        regress `outcome' `treatment' `rhs' `indicators' `extra' ///
+            `weights', vce(cluster state)
+        local b = _b[`treatment']
+        local halfwidth = invttail(e(df_r), .025) * _se[`treatment']
+        post `results' ("`spec'") ("`series'") (`row') (1) ///
+            (`b') (`b' - `halfwidth') (`b' + `halfwidth') (e(N))
+    }
+}
+postclose `results'
+
+use "`estimates'", clear
+assert !missing(coef, ci_lower, ci_upper) & ci_lower <= coef & ///
+    coef <= ci_upper if spec != "wild_cb"
+gen str16 dv = cond(outcome == "smoking", "Current smoking", "Current vaping")
+gen double plot_y = spec_num + cond(outcome == "smoking", .11, -.11)
+label define robustness 10 "Preferred specification [1]" ///
+    9 "Two-way fixed effects" 8 "Hansen et al. (2023) model" ///
+    7 "[1] with alternative SEs" 6 "[1] with local T21 coverage" ///
+    5 "[1] without survey weights" 4 "[1] with age-specific trends" ///
+    3 "[1] with no controls" 2 "[1] with T21 score card" ///
+    1 "[1] with COVID controls"
+label values spec_num robustness
+label values plot_y robustness
+levelsof spec_num if !missing(coef), local(ticks)
+sort spec_num outcome
+save "`output'/robustness_coefficients.dta", replace
+
+* Infinite or unavailable CI endpoints remain missing in the saved results.
+* Draw finite intervals and show their point estimates where available.
+count if spec == "wild_cb" & missing(ci_lower, ci_upper)
+if r(N) {
+    display as text "Bootstrap segments with unbounded or missing endpoints are omitted from the plot."
+}
 
 replace spec_num = spec_num + .1 if dv == "Current smoking"
 replace spec_num = spec_num - .1 if dv == "Current vaping"
-
-label define spec_l 10 "Preferred Specification[1]" 9 "Two-way fixed effects" 8 "Hansen et al. (2023) model" 7 "[1] with alternative SEs" 6 "[1] with T21 intensity" 5 "[1] without survey weights" 4 "[1] with age-specific trends" 3 "[1] with no controls" 2 "[1] with continuous treatment" 1 "[1] with COVID controls"
-label values spec_num spec_l
-
-format spec_num %9.1f
-drop r2
 
 set scheme s1mono
 graph set window fontface "Times New Roman"
@@ -649,82 +1071,8 @@ twoway (scatter spec_num coef if dv == "Current smoking", mcolor(black)) ///
 	   ytitle("") graphregion(color(white) lstyle(none)) ///
 	   plotregion(lcolor(none) fcolor(none)) yscale(noline) /// 
 	   xsize(10) ysize(15) scale(0.85)
-restore      
 
-************************
-*LEAVE-ONE-OUT ANALYSIS*
-************************
+graph export "`output'/robustness_figure.pdf", replace
+graph save "`output'/robustness_figure.gph", replace
 
-*cycle through treated states and drop each one, then rerun main specification on current smoking and vaping
-foreach st in 1 8 12 13 16 18 19 21 22 26 27 28 31 32 33 35 38 40 42 44 46 47 49 56{
-preserve
-drop if state == `st'
-
-*drop stack if this was the only treated unit in the stack
-bysort stack: egen max_treat = max(t21)
-drop if max_treat == 0
-
-*our model
-reg smoker t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-regsave using regressions\smoker_loo_`st', ci replace
-
-reg any_user t21 $our_controls ///
-    i.age i.month i.sex i.race i.stack_year_fe i.stack_state_fe ///
-	[pweight=_llcpwt], cluster(stack_state_fe)
-regsave using regressions\ecig_user_loo_`st', ci replace
-
-restore
-}	
-
-*Leave-one-out figure (Figure 5a)
-local i = 1
-clear
-gen state = .
-gen spec = .
-gen model = .
-
-append using regressions\daily_preferred.dta
-replace model = 1 if missing(model)
-
-append using regressions\ecig_preferred.dta
-replace model = 2 if missing(model)
-replace spec = `i' if missing(spec)
-local i = `i' + 1
-
-foreach st in 1 8 12 13 16 18 19 21 22 26 27 28 31 32 33 35 38 40 42 44 46 47 49 56{
-append using regressions\smoker_loo_`st'
-replace model = 1 if missing(model)
-append using regressions\ecig_user_loo_`st'
-replace model = 2 if missing(model)
-replace state = `st' if missing(state)
-replace spec = `i' if missing(spec)
-local i = `i' + 1
-}
-
-
-keep if var == "t21"
-
-label define state_l 1 "Main" 2 "AL" 3 "CO" 4 "FL" 5 "GA" 6 "ID" 7 "IN" 8 "IA" 9 "KY" 10 "LA" 11 "MI" ///
- 12 "MN" 13 "MS" 14 "NE" 15 "NV" 16 "NH" 17 "NM" 18 "ND" 19 "OK" 20 "PA" 21 "RI" 22 "SD" 23 ///
- "TN" 24 "UT" 25 "WV"
-label values spec state_l
-
-replace spec = spec - .15 if model == 1
-replace spec = spec + .15 if model == 2
-
-twoway (scatter coef spec if model == 1,msymbol(circle) mcolor(gs2) mlabel("")) ///
-	(rcap ci_lower ci_upper spec if model == 1, lcolor(gs2) lwidth(thin)) ///
-	(scatter coef spec if model == 2,msymbol(diamond) msize(small) mcolor(gs2) mlabel("")) ///
-	(rcap ci_lower ci_upper spec if model == 2, lcolor(gs2) lwidth(thin)), ///
-    ylabel(-.1 -.05 .00 .05 .1) ///
-    yline(-.1 -.05 .00 .05 .1, lcolor(gs14)) ///
-	yticks(-.1(.05).1) ylabels(-.1(.05).1) ///
-	yline(0,lp(dash)) xticks(1(1)25) xlabels(1(1)25) ///
-    xlabel(, valuelabel labsize(small)) ///
-	xtitle("Omitted States") ///
-    legend(order(1 "Current smoking" 3 "Current vaping")) ///
-    graphregion(color(white)) ///
-    plotregion(color(white)) ///
-	xsize(20) ysize(6.67)
+	
